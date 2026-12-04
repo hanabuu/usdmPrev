@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} - USDM Preview</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #cbd5e1;
+      --border-soft: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --primary: #1d4ed8;
+      --primary-bg: #eff6ff;
+      --req-accent: #2563eb;
+      --child-accent: #0ea5e9;
+      --spec-accent: #0f766e;
+      --spec-bg: #f0fdfa;
+      --warn-bg: #fffbeb;
+      --warn-border: #fcd34d;
+      --warn-text: #92400e;
+      --err-bg: #fef2f2;
+      --err-border: #fca5a5;
+      --err-text: #991b1b;
+      --ok-text: #15803d;
+      --ok-bg: #dcfce7;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 0.65rem 1.25rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    }
+
+    .toolbar-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      justify-content: space-between;
+    }
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      background: #0f172a;
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.78rem;
+      letter-spacing: 0.04em;
+      padding: 0.25rem 0.55rem;
+      border-radius: 5px;
+    }
+
+    .file-name {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      background: var(--surface-alt);
+      border: 1px solid var(--border-soft);
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+    }
+
+    .stats-bar {
+      display: flex;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+
+    .stat-pill {
+      font-size: 0.76rem;
+      color: #334155;
+      background: #e2e8f0;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-input {
+      width: 260px;
+      max-width: 60vw;
+      padding: 0.36rem 1.8rem 0.36rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .search-input:focus {
+      outline: 2px solid #93c5fd;
+      border-color: var(--primary);
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 6px;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 0.95rem;
+      padding: 0 4px;
+      display: none;
+    }
+
+    .search-clear.visible { display: block; }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.36rem 0.65rem;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+
+    .btn:hover { background: var(--surface-alt); }
+
+    .btn-warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+
+    .btn-ok {
+      background: var(--ok-bg);
+      border-color: #86efac;
+      color: var(--ok-text);
+    }
+
+    .sse-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      padding-left: 0.25rem;
+    }
+
+    .sse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+
+    .sse-dot.connected { background: #22c55e; }
+    .sse-dot.disconnected { background: #ef4444; }
+
+    .container {
+      max-width: 1200px;
+      margin: 1rem auto 3rem;
+      padding: 0 1.25rem;
+    }
+
+    .banner {
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 1rem;
+      border: 1px solid;
+    }
+
+    .error-banner {
+      background: var(--err-bg);
+      border-color: var(--err-border);
+      color: var(--err-text);
+    }
+
+    .error-banner-title {
+      font-weight: 700;
+      font-size: 0.92rem;
+      margin-bottom: 0.35rem;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .error-banner pre {
+      margin: 0.35rem 0 0;
+      padding: 0.6rem 0.75rem;
+      background: rgba(255, 255, 255, 0.75);
+      border: 1px solid #fecaca;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .error-note {
+      font-size: 0.8rem;
+      margin-top: 0.35rem;
+      opacity: 0.9;
+    }
+
+    .warnings-panel {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+
+    .warnings-panel ul {
+      margin: 0.5rem 0 0;
+      padding-left: 1.25rem;
+      font-size: 0.84rem;
+    }
+
+    .warnings-panel li { margin-bottom: 0.25rem; }
+
+    .warn-target {
+      display: inline-block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+      font-weight: 700;
+      background: rgba(245, 158, 11, 0.2);
+      border: 1px solid rgba(217, 119, 6, 0.35);
+      border-radius: 4px;
+      padding: 0.02rem 0.38rem;
+      margin-right: 0.35rem;
+      cursor: pointer;
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .hidden { display: none !important; }
+
+    .usdm-category-bar {
+      background: #0f172a;
+      color: #fff;
+      padding: 0.9rem 1.15rem;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+    }
+
+    .usdm-label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.16);
+      padding: 0.2rem 0.55rem;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    .usdm-category-title {
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 700;
+    }
+
+    .usdm-group {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 1.25rem;
+      overflow: hidden;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    .usdm-group-header {
+      background: #e2e8f0;
+      border-bottom: 1px solid var(--border);
+      padding: 0.65rem 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .group-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: #334155;
+      color: #fff;
+      padding: 0.14rem 0.5rem;
+      border-radius: 4px;
+    }
+
+    .group-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .usdm-group-body {
+      padding: 0.9rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .usdm-req {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--req-accent);
+      border-radius: 8px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+
+    .usdm-req.is-child {
+      border-left-color: var(--child-accent);
+      background: #fcfdff;
+    }
+
+    .usdm-req.is-collapsed > .req-body {
+      display: none;
+    }
+
+    .req-header {
+      padding: 0.7rem 0.85rem;
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .req-header-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .collapse-btn {
+      width: 24px;
+      height: 24px;
+      line-height: 1;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 4px;
+      cursor: pointer;
+      color: #334155;
+      font-size: 0.85rem;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .collapse-btn:hover { background: #e2e8f0; }
+
+    .collapse-spacer {
+      width: 24px;
+      flex-shrink: 0;
+    }
+
+    .req-kind {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #334155;
+      background: #e2e8f0;
+      padding: 0.16rem 0.45rem;
+      border-radius: 4px;
+      white-space: nowrap;
+      margin-top: 2px;
+    }
+
+    .id-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 0.16rem 0.48rem;
+      border-radius: 4px;
+      white-space: nowrap;
+      margin-top: 1px;
+    }
+
+    .req-id {
+      background: #dbeafe;
+      color: #1e40af;
+      border: 1px solid #bfdbfe;
+    }
+
+    .spec-id {
+      background: #ccfbf1;
+      color: #115e59;
+      border: 1px solid #99f6e4;
+    }
+
+    .split-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: #ede9fe;
+      color: #5b21b6;
+      border: 1px solid #ddd6fe;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      white-space: nowrap;
+      margin-top: 2px;
+    }
+
+    .req-statement {
+      font-weight: 700;
+      font-size: 0.96rem;
+      flex: 1 1 320px;
+      color: #0f172a;
+    }
+
+    .req-meta-grid {
+      border-bottom: 1px solid var(--border-soft);
+      font-size: 0.86rem;
+    }
+
+    .meta-row {
+      display: grid;
+      grid-template-columns: 76px 1fr;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .meta-row:first-child { border-top: none; }
+
+    .meta-key {
+      padding: 0.45rem 0.7rem;
+      background: #f8fafc;
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 0.78rem;
+      border-right: 1px solid var(--border-soft);
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+    }
+
+    .meta-val {
+      padding: 0.45rem 0.85rem;
+      white-space: pre-wrap;
+    }
+
+    .meta-missing { background: #fffbeb; }
+    .missing-text { color: #b45309; font-weight: 600; }
+
+    .req-body {
+      padding: 0.8rem 0.9rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .usdm-spec-group {
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    .spec-group-header {
+      background: var(--spec-bg);
+      border-bottom: 1px solid #99f6e4;
+      padding: 0.42rem 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .spec-group-pill {
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: var(--spec-accent);
+      color: #fff;
+      padding: 0.1rem 0.42rem;
+      border-radius: 4px;
+    }
+
+    .spec-group-name {
+      font-weight: 700;
+      font-size: 0.88rem;
+      color: #134e4a;
+    }
+
+    .spec-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .usdm-spec {
+      border-top: 1px solid var(--border-soft);
+      padding: 0.6rem 0.75rem;
+    }
+
+    .usdm-spec:first-child { border-top: none; }
+
+    .spec-row {
+      display: grid;
+      grid-template-columns: auto auto 1fr;
+      gap: 0.55rem;
+      align-items: start;
+    }
+
+    .spec-prefix {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.82rem;
+      color: #475569;
+      min-width: 2.2rem;
+      padding-top: 2px;
+      text-align: center;
+    }
+
+    .spec-content {
+      min-width: 0;
+    }
+
+    .spec-statement {
+      font-size: 0.91rem;
+      color: #0f172a;
+      white-space: pre-wrap;
+    }
+
+    .spec-description {
+      margin-top: 0.25rem;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      background: #f8fafc;
+      border-left: 2px solid #cbd5e1;
+      padding: 0.22rem 0.55rem;
+      white-space: pre-wrap;
+    }
+
+    .spec-images {
+      margin-top: 0.6rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    .spec-figure {
+      margin: 0;
+      padding: 0.5rem;
+      border: 1px solid var(--border-soft);
+      border-radius: 6px;
+      background: #f8fafc;
+      max-width: 100%;
+    }
+
+    .spec-figure img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      border-radius: 4px;
+      background: #fff;
+      cursor: zoom-in;
+    }
+
+    .spec-figure img.img-broken {
+      display: none;
+    }
+
+    .img-load-error {
+      display: none;
+      color: var(--err-text);
+      background: var(--err-bg);
+      border: 1px solid var(--err-border);
+      padding: 0.4rem 0.6rem;
+      border-radius: 4px;
+      font-size: 0.8rem;
+    }
+
+    .img-load-error.show-img-err {
+      display: block;
+    }
+
+    .img-invalid-box {
+      color: var(--err-text);
+      background: var(--err-bg);
+      border: 1px solid var(--err-border);
+      padding: 0.4rem 0.6rem;
+      border-radius: 4px;
+      font-size: 0.8rem;
+    }
+
+    .spec-figcaption {
+      margin-top: 0.4rem;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .req-children {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      padding-left: 1rem;
+      border-left: 2px dashed #bae6fd;
+    }
+
+    .muted { color: var(--text-muted); font-weight: 400; }
+
+    .empty-state {
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      padding: 2rem;
+      text-align: center;
+      color: var(--text-muted);
+    }
+
+    .search-match-highlight {
+      box-shadow: 0 0 0 2px #f59e0b !important;
+      background: #fffbeb !important;
+    }
+
+    .jump-flash {
+      animation: jumpPulse 1.4s ease-out;
+    }
+
+    @keyframes jumpPulse {
+      0% { box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.5); }
+      100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+    }
+
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(15, 23, 42, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      cursor: zoom-out;
+    }
+
+    .lightbox.open { display: flex; }
+
+    .lightbox img {
+      max-width: 95vw;
+      max-height: 90vh;
+      border-radius: 6px;
+      background: #fff;
+      box-shadow: 0 10px 35px rgba(0, 0, 0, 0.45);
+    }
+
+    @media (max-width: 680px) {
+      .search-input { width: 100%; max-width: none; }
+      .spec-row { grid-template-columns: auto 1fr; }
+      .spec-prefix { display: none; }
+      .req-children { padding-left: 0.55rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-inner">
+      <div class="toolbar-left">
+        <span class="brand">USDM Preview</span>
+        <span class="file-name" id="file-name">{{.FileName}}</span>
+        <div class="stats-bar" id="stats-bar">
+          <span class="stat-pill">グループ: {{.Stats.GroupCount}}</span>
+          <span class="stat-pill">要求: {{.Stats.RequirementCount}}</span>
+          <span class="stat-pill">仕様: {{.Stats.SpecCount}}</span>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <div class="search-wrap">
+          <input id="search-input" class="search-input" type="search" placeholder="ID (REQ-001 / SPEC-001) やキーワード検索..." autocomplete="off">
+          <button id="search-clear" class="search-clear" type="button" title="クリア">×</button>
+        </div>
+        <button id="expand-all-btn" class="btn" type="button">すべて展開</button>
+        <button id="collapse-all-btn" class="btn" type="button">すべて折りたたみ</button>
+        <button id="warnings-toggle-btn" class="btn {{if .Warnings}}btn-warn{{else}}btn-ok{{end}}" type="button">
+          警告 {{len .Warnings}}件
+        </button>
+        <span class="sse-status" title="ライブリロード接続状態">
+          <span id="sse-dot" class="sse-dot"></span>
+          <span id="sse-text">接続中...</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="error-banner" class="banner error-banner {{if not .Error}}hidden{{end}}">
+      <div class="error-banner-title">YAML 解析エラー（直前の有効な USDM プレビューを維持しています）</div>
+      <pre id="error-message">{{.Error}}</pre>
+      <div class="error-note" id="updated-note">最終更新: {{.UpdatedAt}}</div>
+    </section>
+
+    <section id="warnings-panel" class="banner warnings-panel {{if not .Warnings}}hidden{{end}}">
+      <div class="error-banner-title">検証・警告一覧 (<span id="warnings-count">{{len .Warnings}}</span>件)</div>
+      <ul id="warnings-list">
+        {{range .Warnings}}
+        <li>
+          <a href="#{{.Target}}" class="warn-target" data-jump-id="{{.Target}}">{{.Target}}</a>
+          <span>{{.Message}}</span>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+
+    <div id="no-search-results" class="empty-state hidden">
+      検索条件に一致する要求・仕様が見つかりませんでした。
+    </div>
+
+    <div id="preview-root">{{.BodyHTML}}</div>
+  </main>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true">
+    <img id="lightbox-img" src="" alt="">
+  </div>
+
+  <script>
+    (function () {
+      const previewRoot = document.getElementById("preview-root");
+      const errorBanner = document.getElementById("error-banner");
+      const errorMessage = document.getElementById("error-message");
+      const updatedNote = document.getElementById("updated-note");
+      const warningsPanel = document.getElementById("warnings-panel");
+      const warningsList = document.getElementById("warnings-list");
+      const warningsCount = document.getElementById("warnings-count");
+      const warningsToggleBtn = document.getElementById("warnings-toggle-btn");
+      const statsBar = document.getElementById("stats-bar");
+      const searchInput = document.getElementById("search-input");
+      const searchClear = document.getElementById("search-clear");
+      const noSearchResults = document.getElementById("no-search-results");
+      const expandAllBtn = document.getElementById("expand-all-btn");
+      const collapseAllBtn = document.getElementById("collapse-all-btn");
+      const sseDot = document.getElementById("sse-dot");
+      const sseText = document.getElementById("sse-text");
+      const lightbox = document.getElementById("lightbox");
+      const lightboxImg = document.getElementById("lightbox-img");
+
+      const collapsedIds = new Set();
+      let warningsUserToggled = false;
+      let warningsVisible = warningsList.children.length > 0;
+
+      function applyCollapsedState() {
+        previewRoot.querySelectorAll(".usdm-req[data-req-id]").forEach((el) => {
+          const id = el.getAttribute("data-req-id");
+          const btn = el.querySelector(':scope > .req-header [data-toggle-req]');
+          const isCollapsed = collapsedIds.has(id);
+          el.classList.toggle("is-collapsed", isCollapsed);
+          if (btn) {
+            btn.setAttribute("aria-expanded", String(!isCollapsed));
+            btn.textContent = isCollapsed ? "▸" : "▾";
+          }
+        });
+      }
+
+      function applySearchFilter() {
+        const raw = searchInput.value.trim().toLowerCase();
+        searchClear.classList.toggle("visible", raw.length > 0);
+
+        previewRoot.querySelectorAll(".search-match-highlight").forEach((el) => {
+          el.classList.remove("search-match-highlight");
+        });
+
+        const groups = previewRoot.querySelectorAll(".usdm-group");
+        if (!raw) {
+          previewRoot.querySelectorAll(".usdm-group, .usdm-req, .usdm-spec-group, .usdm-spec").forEach((el) => {
+            el.classList.remove("hidden");
+          });
+          noSearchResults.classList.add("hidden");
+          return;
+        }
+
+        const tokens = raw.split(/\s+/).filter(Boolean);
+        const matchesText = (text) => {
+          const hay = (text || "").toLowerCase();
+          return tokens.every((tok) => hay.includes(tok));
+        };
+
+        let anyVisible = false;
+
+        function filterReq(reqEl) {
+          const reqId = reqEl.getAttribute("data-req-id") || "";
+          const headerText = reqEl.querySelector(":scope > .req-header")?.textContent || "";
+          const metaText = reqEl.querySelector(":scope > .req-meta-grid")?.textContent || "";
+          const selfMatch = matchesText(reqId + " " + headerText + " " + metaText);
+
+          let anySpecMatch = false;
+          const specGroupEls = reqEl.querySelectorAll(":scope > .req-body > .spec-groups > .usdm-spec-group");
+          specGroupEls.forEach((sgEl) => {
+            const sgName = sgEl.querySelector(":scope > .spec-group-header")?.textContent || "";
+            const sgSelfMatch = matchesText(sgName);
+            let sgHasVisibleSpec = false;
+
+            sgEl.querySelectorAll(":scope > .spec-list > .usdm-spec").forEach((specEl) => {
+              const specId = specEl.getAttribute("data-spec-id") || "";
+              const specMatch = selfMatch || sgSelfMatch || matchesText(specId + " " + specEl.textContent);
+              specEl.classList.toggle("hidden", !specMatch);
+              if (specMatch) {
+                sgHasVisibleSpec = true;
+                if (!selfMatch && !sgSelfMatch) {
+                  specEl.classList.add("search-match-highlight");
+                }
+              }
+            });
+
+            sgEl.classList.toggle("hidden", !sgHasVisibleSpec);
+            if (sgHasVisibleSpec) anySpecMatch = true;
+          });
+
+          let anyChildMatch = false;
+          const childReqs = reqEl.querySelectorAll(":scope > .req-body > .req-children > .usdm-req");
+          childReqs.forEach((childEl) => {
+            if (filterReq(childEl)) {
+              anyChildMatch = true;
+            }
+          });
+
+          const visible = selfMatch || anySpecMatch || anyChildMatch;
+          reqEl.classList.toggle("hidden", !visible);
+          if (selfMatch) {
+            reqEl.querySelector(":scope > .req-header")?.classList.add("search-match-highlight");
+          }
+          if (visible && (anySpecMatch || anyChildMatch)) {
+            reqEl.classList.remove("is-collapsed");
+          }
+          return visible;
+        }
+
+        groups.forEach((groupEl) => {
+          const groupTitle = groupEl.getAttribute("data-group-name") || "";
+          const groupMatch = matchesText(groupTitle);
+          let groupHasVisibleReq = false;
+
+          groupEl.querySelectorAll(":scope > .usdm-group-body > .usdm-req").forEach((reqEl) => {
+            if (groupMatch) {
+              reqEl.classList.remove("hidden");
+              reqEl.querySelectorAll(".usdm-req, .usdm-spec-group, .usdm-spec").forEach((el) => el.classList.remove("hidden"));
+              groupHasVisibleReq = true;
+            } else if (filterReq(reqEl)) {
+              groupHasVisibleReq = true;
+            }
+          });
+
+          groupEl.classList.toggle("hidden", !groupHasVisibleReq);
+          if (groupHasVisibleReq) anyVisible = true;
+        });
+
+        noSearchResults.classList.toggle("hidden", anyVisible);
+      }
+
+      function escapeHTML(str) {
+        const div = document.createElement("div");
+        div.textContent = str;
+        return div.innerHTML;
+      }
+
+      function renderWarnings(warnings) {
+        const list = Array.isArray(warnings) ? warnings : [];
+        warningsCount.textContent = String(list.length);
+        warningsToggleBtn.textContent = "警告 " + list.length + "件";
+        warningsToggleBtn.classList.toggle("btn-warn", list.length > 0);
+        warningsToggleBtn.classList.toggle("btn-ok", list.length === 0);
+
+        warningsList.innerHTML = list.map((w) => {
+          return '<li><a href="#' + escapeHTML(w.target) + '" class="warn-target" data-jump-id="' +
+            escapeHTML(w.target) + '">' + escapeHTML(w.target) + '</a><span>' +
+            escapeHTML(w.message) + '</span></li>';
+        }).join("");
+
+        if (!warningsUserToggled) {
+          warningsVisible = list.length > 0;
+        }
+        warningsPanel.classList.toggle("hidden", !warningsVisible || list.length === 0);
+      }
+
+      function renderStats(stats) {
+        if (!stats) return;
+        statsBar.innerHTML =
+          '<span class="stat-pill">グループ: ' + Number(stats.GroupCount || 0) + '</span>' +
+          '<span class="stat-pill">要求: ' + Number(stats.RequirementCount || 0) + '</span>' +
+          '<span class="stat-pill">仕様: ' + Number(stats.SpecCount || 0) + '</span>';
+      }
+
+      async function refreshPreview() {
+        const scrollY = window.scrollY;
+        try {
+          const res = await fetch("/api/preview", { cache: "no-store" });
+          if (!res.ok) return;
+          const data = await res.json();
+
+          if (data.error) {
+            errorMessage.textContent = data.error;
+            updatedNote.textContent = "最終確認: " + (data.updatedAt || "");
+            errorBanner.classList.remove("hidden");
+          } else {
+            errorBanner.classList.add("hidden");
+            errorMessage.textContent = "";
+          }
+
+          if (typeof data.html === "string") {
+            previewRoot.innerHTML = data.html;
+          }
+          renderStats(data.stats);
+          renderWarnings(data.warnings);
+          applyCollapsedState();
+          applySearchFilter();
+          window.scrollTo(0, scrollY);
+        } catch (err) {
+          console.error("refresh error:", err);
+        }
+      }
+
+      previewRoot.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-toggle-req]");
+        if (btn) {
+          const id = btn.getAttribute("data-toggle-req");
+          if (collapsedIds.has(id)) {
+            collapsedIds.delete(id);
+          } else {
+            collapsedIds.add(id);
+          }
+          applyCollapsedState();
+          return;
+        }
+
+        const img = e.target.closest("img[data-zoomable='1']");
+        if (img && !img.classList.contains("img-broken")) {
+          lightboxImg.src = img.src;
+          lightboxImg.alt = img.alt;
+          lightbox.classList.add("open");
+        }
+      });
+
+      warningsList.addEventListener("click", (e) => {
+        const link = e.target.closest("[data-jump-id]");
+        if (!link) return;
+        e.preventDefault();
+        const targetId = link.getAttribute("data-jump-id");
+        const targetEl =
+          previewRoot.querySelector('[data-req-id="' + CSS.escape(targetId) + '"]') ||
+          previewRoot.querySelector('[data-spec-id="' + CSS.escape(targetId) + '"]');
+        if (!targetEl) return;
+
+        let parent = targetEl.parentElement;
+        while (parent) {
+          if (parent.classList && parent.classList.contains("usdm-req")) {
+            collapsedIds.delete(parent.getAttribute("data-req-id"));
+          }
+          parent = parent.parentElement;
+        }
+        applyCollapsedState();
+
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetEl.classList.remove("jump-flash");
+        void targetEl.offsetWidth;
+        targetEl.classList.add("jump-flash");
+      });
+
+      warningsToggleBtn.addEventListener("click", () => {
+        warningsUserToggled = true;
+        warningsVisible = !warningsVisible;
+        const hasItems = warningsList.children.length > 0;
+        warningsPanel.classList.toggle("hidden", !warningsVisible || !hasItems);
+      });
+
+      expandAllBtn.addEventListener("click", () => {
+        collapsedIds.clear();
+        applyCollapsedState();
+      });
+
+      collapseAllBtn.addEventListener("click", () => {
+        previewRoot.querySelectorAll(".usdm-req[data-req-id]").forEach((el) => {
+          if (el.querySelector(":scope > .req-body")) {
+            collapsedIds.add(el.getAttribute("data-req-id"));
+          }
+        });
+        applyCollapsedState();
+      });
+
+      searchInput.addEventListener("input", applySearchFilter);
+      searchClear.addEventListener("click", () => {
+        searchInput.value = "";
+        applySearchFilter();
+        searchInput.focus();
+      });
+
+      lightbox.addEventListener("click", () => {
+        lightbox.classList.remove("open");
+        lightboxImg.src = "";
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && lightbox.classList.contains("open")) {
+          lightbox.classList.remove("open");
+          lightboxImg.src = "";
+        }
+      });
+
+      const es = new EventSource("/events");
+      es.onopen = () => {
+        sseDot.classList.remove("disconnected");
+        sseDot.classList.add("connected");
+        sseText.textContent = "接続中";
+      };
+      es.onerror = () => {
+        sseDot.classList.remove("connected");
+        sseDot.classList.add("disconnected");
+        sseText.textContent = "再接続中...";
+      };
+      es.addEventListener("reload", () => {
+        refreshPreview();
+      });
+    })();
+  </script>
+</body>
+</html>

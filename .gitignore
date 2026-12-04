@@ -1,0 +1,19 @@
+# Build artifacts
+/usdm-preview
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go test / coverage outputs
+*.test
+*.out
+coverage.*
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
