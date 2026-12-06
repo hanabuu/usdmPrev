@@ -22,19 +22,26 @@ var templateFS embed.FS
 
 var indexTmpl = template.Must(template.ParseFS(templateFS, "templates/index.html"))
 
-// SSEBroker manages connected Server-Sent Events clients and broadcasts reload notifications.
+// SSEBroker は接続中の Server-Sent Events クライアントを管理し、リロード通知を配信する。
 type SSEBroker struct {
 	mu      sync.Mutex
 	clients map[chan int64]struct{}
 }
 
-// NewSSEBroker returns an initialized SSEBroker.
+// NewSSEBroker は初期化済みの SSEBroker を生成して返す。
+//
+// 戻り値:
+//   - *SSEBroker: 新規作成されたブロッカーインスタンス
 func NewSSEBroker() *SSEBroker {
 	return &SSEBroker{
 		clients: make(map[chan int64]struct{}),
 	}
 }
 
+// subscribe は新しい SSE クライアント用の通知チャネルを登録して返す。
+//
+// 戻り値:
+//   - chan int64: 更新バージョン番号を受信するバッファ付きチャネル
 func (b *SSEBroker) subscribe() chan int64 {
 	ch := make(chan int64, 1)
 	b.mu.Lock()
@@ -43,6 +50,10 @@ func (b *SSEBroker) subscribe() chan int64 {
 	return ch
 }
 
+// unsubscribe は登録済みの SSE クライアント用チャネルを解除してクローズする。
+//
+// 引数:
+//   - ch: 解除対象の通知チャネル
 func (b *SSEBroker) unsubscribe(ch chan int64) {
 	b.mu.Lock()
 	delete(b.clients, ch)
@@ -50,7 +61,11 @@ func (b *SSEBroker) unsubscribe(ch chan int64) {
 	close(ch)
 }
 
-// Notify sends a non-blocking reload version signal to all connected SSE clients.
+// Notify は接続中のすべての SSE クライアントへ最新のバージョン番号を非ブロッキングで通知する。
+// 未読の古いバージョンがバッファに残っている場合は差し替えて最新値を届ける。
+//
+// 引数:
+//   - version: クライアントへ送信する更新バージョン番号
 func (b *SSEBroker) Notify(version int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -58,7 +73,7 @@ func (b *SSEBroker) Notify(version int64) {
 		select {
 		case ch <- version:
 		default:
-			// Drain stale buffered version and enqueue the latest one.
+			// 未消費の古い通知を捨てて最新のバージョン番号を投入する
 			select {
 			case <-ch:
 			default:
@@ -71,7 +86,7 @@ func (b *SSEBroker) Notify(version int64) {
 	}
 }
 
-// PreviewState represents the JSON payload returned by /api/preview.
+// PreviewState は /api/preview が返す JSON レスポンス構造を表す。
 type PreviewState struct {
 	HTML         string           `json:"html"`
 	Error        string           `json:"error"`
@@ -82,7 +97,7 @@ type PreviewState struct {
 	FileName     string           `json:"fileName"`
 }
 
-// Server serves the USDM live-preview UI, JSON reload API, SSE stream, and safe local assets.
+// Server は USDM プレビュー画面、JSON 状態 API、SSE ストリーム、および安全なローカル画像配信を提供する。
 type Server struct {
 	yamlPath     string
 	baseDir      string
@@ -100,7 +115,16 @@ type Server struct {
 	updatedAt      time.Time
 }
 
-// New creates a Server for yamlPath and performs the initial parse/render load.
+// New は指定された YAML ファイルを対象とする Server を生成し、初回のパースと HTML 描画を実行する。
+//
+// 引数:
+//   - yamlPath: プレビュー対象の USDM YAML ファイルパス
+//   - scheme: ID 自動採番フォーマット設定
+//   - onSyncImages: YAML 解析成功時にローカル画像パス一覧を通知するフック（nil 可）
+//
+// 戻り値:
+//   - *Server: 初期化済みの Server インスタンス
+//   - error: yamlPath の絶対パス解決に失敗した場合のエラー
 func New(yamlPath string, scheme model.IDScheme, onSyncImages func([]string)) (*Server, error) {
 	absYAML, err := filepath.Abs(yamlPath)
 	if err != nil {
@@ -118,15 +142,20 @@ func New(yamlPath string, scheme model.IDScheme, onSyncImages func([]string)) (*
 	return s, nil
 }
 
-// SetSyncImagesHook registers a callback invoked with the latest safe local image paths
-// whenever the YAML file parses successfully.
+// SetSyncImagesHook は YAML のパース成功時にローカル画像パス一覧を受け取るコールバックを登録する。
+//
+// 引数:
+//   - fn: 監視対象画像の同期に使用するコールバック関数
 func (s *Server) SetSyncImagesHook(fn func([]string)) {
 	s.mu.Lock()
 	s.onSyncImages = fn
 	s.mu.Unlock()
 }
 
-// CurrentLocalImages returns the local image paths referenced by the last valid document.
+// CurrentLocalImages は直近の有効な USDM ドキュメント内で参照されている安全なローカル画像パスを返す。
+//
+// 戻り値:
+//   - []string: 監視対象にすべきローカル画像絶対パスのスライス（未読み込み時は nil）
 func (s *Server) CurrentLocalImages() []string {
 	s.mu.RLock()
 	doc := s.lastValidDoc
@@ -139,9 +168,11 @@ func (s *Server) CurrentLocalImages() []string {
 	return imgs
 }
 
-// Reload re-parses the YAML file (when yamlChanged is true or no valid model is loaded yet),
-// bumps the asset cache-buster version, preserves the previous valid USDM HTML on syntax errors,
-// and notifies SSE clients.
+// Reload はファイル変更に応じて YAML の再パースおよび HTML の再描画を行い、SSE クライアントへ通知する。
+// YAML 構文エラーが発生した場合は lastError を設定しつつ直前の有効な USDM HTML を保持する。
+//
+// 引数:
+//   - yamlChanged: YAML ファイル自体が変更された場合は true、画像のみ更新された場合は false
 func (s *Server) Reload(yamlChanged bool) {
 	s.mu.Lock()
 	s.assetVersion++
@@ -153,8 +184,7 @@ func (s *Server) Reload(yamlChanged bool) {
 	s.mu.Unlock()
 
 	if !yamlChanged && existingDoc != nil {
-		// Only a referenced image changed: re-render HTML with the bumped assetVersion
-		// and re-validate so missing-image warnings clear if a missing image was created.
+		// 画像のみ変更された場合は YAML を再読込せず、キャッシュバスティング番号を更新して再検証・再描画する
 		warnings, _ := parser.ValidateDocument(existingDoc, s.baseDir)
 		htmlStr, err := render.RenderHTML(existingDoc, render.Options{
 			BaseDir:      s.baseDir,
@@ -174,6 +204,7 @@ func (s *Server) Reload(yamlChanged bool) {
 
 	res, err := parser.ParseFile(s.yamlPath, s.scheme)
 	if err != nil {
+		// 構文エラー等では直前の lastValidHTML を上書きせずエラー表示のみ更新する
 		s.mu.Lock()
 		s.lastError = err.Error()
 		s.mu.Unlock()
@@ -207,7 +238,10 @@ func (s *Server) Reload(yamlChanged bool) {
 	s.broker.Notify(ver)
 }
 
-// Handler returns the HTTP handler with all routes registered.
+// Handler はプレビューサーバーの全ルートを登録した http.Handler を返す。
+//
+// 戻り値:
+//   - http.Handler: "/", "/api/preview", "/events", "/assets", "/healthz" を処理するマルチプレクサ
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
@@ -221,6 +255,10 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
+// snapshot は現在のサーバー状態を読み取りロック下で安全に複製し PreviewState として返す。
+//
+// 戻り値:
+//   - PreviewState: 現時点の HTML・エラー・警告・統計情報のスナップショット
 func (s *Server) snapshot() PreviewState {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -248,6 +286,11 @@ func (s *Server) snapshot() PreviewState {
 	}
 }
 
+// handleIndex はルートパス ("/") のリクエストに対して埋め込み HTML シェルを描画して返す。
+//
+// 引数:
+//   - w: HTTP レスポンスライター
+//   - r: HTTP リクエスト
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
@@ -280,6 +323,11 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleAPIPreview は現在のプレビュー状態（HTML・エラー・警告・統計）を JSON で返す。
+//
+// 引数:
+//   - w: HTTP レスポンスライター
+//   - r: HTTP リクエスト
 func (s *Server) handleAPIPreview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -291,6 +339,11 @@ func (s *Server) handleAPIPreview(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(snap)
 }
 
+// handleEvents は Server-Sent Events (/events) ストリームを張り、更新通知および定期ハートビートを送信する。
+//
+// 引数:
+//   - w: HTTP レスポンスライター（http.Flusher 実装が必要）
+//   - r: HTTP リクエスト（切断検知に r.Context() を使用）
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -308,6 +361,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, ": connected\n\n")
 	flusher.Flush()
 
+	// アイドル接続のタイムアウト切断を防ぐため 25 秒ごとにコメント行でキープアライブを送る
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
 
@@ -328,6 +382,12 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleAssets はクエリパラメータ path で指定されたローカル画像を検証したうえで安全に配信する。
+// 基準ディレクトリ外へのパストラバーサルや許可外拡張子へのアクセスは 403 Forbidden で遮断する。
+//
+// 引数:
+//   - w: HTTP レスポンスライター
+//   - r: HTTP リクエスト（path クエリに YAML 基準ディレクトリからの相対パスを指定）
 func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -364,6 +424,7 @@ func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// MIME スニッフィング抑止とキャッシュ無効化ヘッダを付与して配信する
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store, max-age=0")

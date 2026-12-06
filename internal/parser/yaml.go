@@ -12,8 +12,7 @@ import (
 	"usdm-preview/internal/model"
 )
 
-// Result holds the parsed USDM document, computed statistics, validation warnings,
-// and safe local image paths referenced by the document.
+// Result はパース済み USDM ドキュメント、集計値、警告一覧、および監視対象のローカル画像パスを保持する。
 type Result struct {
 	Document    *model.Document
 	Stats       model.Stats
@@ -21,8 +20,17 @@ type Result struct {
 	LocalImages []string
 }
 
-// ParseBytes parses raw YAML bytes into a USDM Document with deterministic auto-numbered IDs
-// and runs domain/asset validation against baseDir.
+// ParseBytes は生の YAML バイト列をパースして決定論的 ID を採番し、
+// baseDir を基準にドメイン制約と参照画像の検証を行う。
+//
+// 引数:
+//   - data: 入力となる YAML ファイルのバイト列
+//   - baseDir: 相対画像パスを解決する基準ディレクトリ（空文字時は存在確認をスキップ）
+//   - scheme: ID 自動採番フォーマット設定
+//
+// 戻り値:
+//   - *Result: パース・採番・検証の結果
+//   - error: 空ファイル、YAML 構文エラー、複数ドキュメント、型不一致などの致命的エラー
 func ParseBytes(data []byte, baseDir string, scheme model.IDScheme) (*Result, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, fmt.Errorf("YAML内容が空です")
@@ -34,7 +42,7 @@ func ParseBytes(data []byte, baseDir string, scheme model.IDScheme) (*Result, er
 		return nil, fmt.Errorf("YAML構文エラー: %w", err)
 	}
 
-	// Ensure there isn't a second unexpected YAML document with syntax errors.
+	// 2つ目以降の YAML ドキュメント（--- 区切り）が含まれている場合はエラーにする
 	var extra yaml.Node
 	if err := dec.Decode(&extra); err == nil {
 		return nil, fmt.Errorf("YAML構文エラー: 複数ドキュメント（---）には対応していません")
@@ -47,6 +55,7 @@ func ParseBytes(data []byte, baseDir string, scheme model.IDScheme) (*Result, er
 		return nil, fmt.Errorf("YAML型エラー: ルート要素はマップ（オブジェクト）である必要があります")
 	}
 
+	// 自動採番仕様に反する YAML 内 "id" キーの記載を AST から先行検出して警告化する
 	idWarnings := collectExplicitIDWarnings(&root)
 
 	var doc model.Document
@@ -66,7 +75,15 @@ func ParseBytes(data []byte, baseDir string, scheme model.IDScheme) (*Result, er
 	}, nil
 }
 
-// ParseFile reads and parses a USDM YAML file from disk.
+// ParseFile はディスク上の USDM YAML ファイルを読み込み、ParseBytes でパース・検証する。
+//
+// 引数:
+//   - path: 読み込む YAML ファイルのパス
+//   - scheme: ID 自動採番フォーマット設定
+//
+// 戻り値:
+//   - *Result: パース・採番・検証の結果
+//   - error: パス解決エラー、ファイル読み込みエラー、または YAML 解析エラー
 func ParseFile(path string, scheme model.IDScheme) (*Result, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -79,8 +96,14 @@ func ParseFile(path string, scheme model.IDScheme) (*Result, error) {
 	return ParseBytes(data, filepath.Dir(absPath), scheme)
 }
 
-// collectExplicitIDWarnings walks the YAML AST and records warnings whenever an
-// explicit "id" key is present, since IDs are auto-numbered deterministically.
+// collectExplicitIDWarnings は YAML AST を再帰走査し、明示的な "id" キーが存在する箇所を
+// 行番号付きで警告として収集する。
+//
+// 引数:
+//   - node: 走査対象の YAML ルートノード
+//
+// 戻り値:
+//   - []Warning: 検出された EXPLICIT_ID_IGNORED 警告のスライス
 func collectExplicitIDWarnings(node *yaml.Node) []Warning {
 	var warnings []Warning
 	var walk func(n *yaml.Node)
@@ -89,6 +112,7 @@ func collectExplicitIDWarnings(node *yaml.Node) []Warning {
 			return
 		}
 		if n.Kind == yaml.MappingNode {
+			// MappingNode.Content は [key0, val0, key1, val1, ...] のペアで格納されている
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				k := n.Content[i]
 				v := n.Content[i+1]

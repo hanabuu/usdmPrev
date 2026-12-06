@@ -12,13 +12,14 @@ import (
 	"usdm-preview/internal/model"
 )
 
-// Warning represents a non-fatal domain or asset issue detected during validation.
+// Warning はプレビュー表示を継続できる非致命的なドメイン警告・画像検証警告を表す。
 type Warning struct {
 	Code    string `json:"code"`
 	Target  string `json:"target"`
 	Message string `json:"message"`
 }
 
+// 配信・参照を許可する画像拡張子と対応する Content-Type のホワイトリスト
 var allowedImageExts = map[string]string{
 	".png":  "image/png",
 	".jpg":  "image/jpeg",
@@ -28,23 +29,43 @@ var allowedImageExts = map[string]string{
 	".svg":  "image/svg+xml",
 }
 
+// CSS インジェクションを防ぐため width 指定に許可する安全なトークン形式
 var cssWidthRe = regexp.MustCompile(`^(auto|\d+(\.\d+)?(px|%|em|rem|vw|vh))$`)
 
-// AllowedImageContentType returns the MIME content-type for an allowed image
-// extension, and whether the extension is permitted.
+// AllowedImageContentType はファイルパスの拡張子が許可された画像種別かを判定し、
+// 対応する MIME Content-Type を返す。
+//
+// 引数:
+//   - path: 拡張子を判定するファイルパス
+//
+// 戻り値:
+//   - string: 対応する MIME Content-Type（許可外の場合は空文字）
+//   - bool: 許可された画像拡張子である場合 true
 func AllowedImageContentType(path string) (string, bool) {
 	ext := strings.ToLower(filepath.Ext(path))
 	ct, ok := allowedImageExts[ext]
 	return ct, ok
 }
 
-// IsRemoteImageURL reports whether path is an HTTP or HTTPS URL.
+// IsRemoteImageURL は指定パスが HTTP または HTTPS の外部 URL かどうかを判定する。
+//
+// 引数:
+//   - path: 画像の path 値
+//
+// 戻り値:
+//   - bool: http:// または https:// で始まる場合 true
 func IsRemoteImageURL(path string) bool {
 	lower := strings.ToLower(strings.TrimSpace(path))
 	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
-// IsValidCSSWidth reports whether width is empty or a safe CSS width token.
+// IsValidCSSWidth は画像の width 指定が空または安全な CSS 幅トークンであるかを検証する。
+//
+// 引数:
+//   - width: YAML に記載された width 文字列
+//
+// 戻り値:
+//   - bool: 空文字または許可パターン（auto / 数値+単位）に一致する場合 true
 func IsValidCSSWidth(width string) bool {
 	trimmed := strings.TrimSpace(width)
 	if trimmed == "" {
@@ -53,9 +74,17 @@ func IsValidCSSWidth(width string) bool {
 	return cssWidthRe.MatchString(trimmed)
 }
 
-// ResolveLocalImagePath validates that relPath resolves cleanly inside baseDir
-// without escaping via "..", absolute paths, or symlinks, and has an allowed
-// image extension. It returns the resolved absolute path and normalized relative path.
+// ResolveLocalImagePath は relPath がパストラバーサル（..）、絶対パス、基準外シンボリックリンク、
+// 未許可拡張子を含まず baseDir 配下に安全に収まることを検証する。
+//
+// 引数:
+//   - baseDir: 基準ディレクトリ（対象 YAML ファイルの親ディレクトリ。空文字時はパス形式と拡張子のみ検証）
+//   - relPath: YAML または HTTP クエリから渡された相対画像パス
+//
+// 戻り値:
+//   - string: 検証済みの絶対パス（baseDir が空の場合は正規化済み相対パス）
+//   - string: スラッシュ区切りに正規化された相対パス
+//   - error: セキュリティ違反・不正パス・未許可拡張子の場合のエラー
 func ResolveLocalImagePath(baseDir, relPath string) (string, string, error) {
 	trimmed := strings.TrimSpace(relPath)
 	if trimmed == "" {
@@ -87,12 +116,13 @@ func ResolveLocalImagePath(baseDir, relPath string) (string, string, error) {
 	}
 	absTarget := filepath.Join(absBase, cleaned)
 
+	// Clean 後の絶対パス同士の相対関係を確認し、基準ディレクトリ外への逸脱を遮断する
 	relCheck, err := filepath.Rel(absBase, absTarget)
 	if err != nil || relCheck == "." || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
 		return "", "", fmt.Errorf("基準ディレクトリ外へのパス参照は禁止されています: %s", trimmed)
 	}
 
-	// If both base and target exist on disk, verify symlinks do not escape absBase.
+	// 基準ディレクトリと対象ファイルがディスク上に存在する場合はシンボリックリンク解決後も境界内か確認する
 	evalBase, baseErr := filepath.EvalSymlinks(absBase)
 	if baseErr == nil {
 		if evalTarget, targetErr := filepath.EvalSymlinks(absTarget); targetErr == nil {
@@ -107,8 +137,16 @@ func ResolveLocalImagePath(baseDir, relPath string) (string, string, error) {
 	return absTarget, filepath.ToSlash(relCheck), nil
 }
 
-// ValidateDocument checks domain constraints and image references on an assigned
-// USDM document, returning non-fatal warnings and unique safe local image paths.
+// ValidateDocument は ID 採番済みの USDM ドキュメントに対して必須項目の欠落や
+// ローカル画像の存在・安全性を検証し、警告一覧と監視対象のローカル画像パスを返す。
+//
+// 引数:
+//   - doc: 検証対象の USDM ドキュメント
+//   - baseDir: 相対画像パスを解決する基準ディレクトリ（空文字時はファイル存在確認をスキップ）
+//
+// 戻り値:
+//   - []Warning: 検出された非致命的警告のスライス
+//   - []string: 重複排除された安全なローカル画像絶対パスのスライス
 func ValidateDocument(doc *model.Document, baseDir string) ([]Warning, []string) {
 	if doc == nil {
 		return []Warning{{
@@ -137,6 +175,7 @@ func ValidateDocument(doc *model.Document, baseDir string) ([]Warning, []string)
 		})
 	}
 
+	// 要求ツリーを再帰的に検証するローカルクロージャ
 	var validateReq func(req model.Requirement)
 	validateReq = func(req model.Requirement) {
 		if strings.TrimSpace(req.Statement) == "" {
@@ -222,6 +261,7 @@ func ValidateDocument(doc *model.Document, baseDir string) ([]Warning, []string)
 						continue
 					}
 
+					// 安全なローカルパスであれば、後続のファイル監視対象にも登録できるよう収集する
 					if _, exists := imageSet[absImg]; !exists {
 						imageSet[absImg] = struct{}{}
 						localImages = append(localImages, absImg)

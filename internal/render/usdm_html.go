@@ -12,10 +12,10 @@ import (
 	"usdm-preview/internal/parser"
 )
 
-// Options configures HTML rendering for a parsed USDM document.
+// Options は USDM ドキュメントの HTML レンダリング時の設定を保持する。
 type Options struct {
-	BaseDir      string
-	AssetVersion int64
+	BaseDir      string // ローカル画像パス解決の基準ディレクトリ
+	AssetVersion int64  // 画像 URL に付与するキャッシュバスティング用バージョン番号
 }
 
 type documentView struct {
@@ -181,8 +181,16 @@ var usdmBodyTmpl = template.Must(template.New("usdm_body").Parse(`
 {{end}}
 `))
 
-// RenderHTML renders a parsed USDM document into an HTML fragment suitable for
-// embedding inside the preview shell or replacing via live reload.
+// RenderHTML はパース済み USDM ドキュメントをプレビュー表示用の HTML フラグメントへ変換する。
+// html/template を介して出力するため、ユーザー記述文字列はすべて自動的に HTML エスケープされる。
+//
+// 引数:
+//   - doc: レンダリング対象の USDM ドキュメント（nil の場合は空状態メッセージを返す）
+//   - opts: 基準ディレクトリやキャッシュバスティング番号を含む描画オプション
+//
+// 戻り値:
+//   - string: 生成された HTML フラグメント文字列
+//   - error: テンプレート実行時のエラー
 func RenderHTML(doc *model.Document, opts Options) (string, error) {
 	if doc == nil {
 		return `<div class="empty-state">表示可能な USDM データがありません。</div>`, nil
@@ -196,6 +204,14 @@ func RenderHTML(doc *model.Document, opts Options) (string, error) {
 	return buf.String(), nil
 }
 
+// buildDocumentView はドメインモデル doc をテンプレート描画用の documentView へ変換する。
+//
+// 引数:
+//   - doc: 変換元の USDM ドキュメント
+//   - opts: 描画オプション
+//
+// 戻り値:
+//   - documentView: テンプレートへ渡すルートビューモデル
 func buildDocumentView(doc *model.Document, opts Options) documentView {
 	view := documentView{
 		Category: doc.Category,
@@ -215,6 +231,15 @@ func buildDocumentView(doc *model.Document, opts Options) documentView {
 	return view
 }
 
+// buildRequirementView は要求および再帰的な分割要求（children）をテンプレート用の requirementView へ変換する。
+//
+// 引数:
+//   - req: 変換元の要求モデル
+//   - depth: ネストの深さ（トップレベル要求は 0、分割要求は 1 以上）
+//   - opts: 描画オプション
+//
+// 戻り値:
+//   - requirementView: 階層展開された要求ビューモデル
 func buildRequirementView(req model.Requirement, depth int, opts Options) requirementView {
 	rv := requirementView{
 		ID:          req.ID,
@@ -253,11 +278,22 @@ func buildRequirementView(req model.Requirement, depth int, opts Options) requir
 		rv.Children = append(rv.Children, buildRequirementView(child, depth+1, opts))
 	}
 
+	// 仕様グループまたは子要求のいずれかが存在する場合のみ折りたたみボタンを表示する
 	rv.HasBody = len(rv.SpecGroups) > 0 || len(rv.Children) > 0
 	return rv
 }
 
+// buildImageView は仕様に紐づく画像情報から、安全な img src・alt 補完・CSS width を持つ imageView を構築する。
+//
+// 引数:
+//   - img: 変換元の画像モデル
+//   - specStatement: alt 省略時のフォールバック候補となる仕様本文
+//   - opts: 基準ディレクトリとキャッシュバスティング番号を含む描画オプション
+//
+// 戻り値:
+//   - imageView: 検証結果および表示用属性を含む画像ビューモデル
 func buildImageView(img model.Image, specStatement string, opts Options) imageView {
+	// alt が空の場合は caption -> 仕様 statement -> 既定文言の順で補完する
 	alt := strings.TrimSpace(img.Alt)
 	if alt == "" {
 		alt = strings.TrimSpace(img.Caption)
@@ -269,6 +305,7 @@ func buildImageView(img model.Image, specStatement string, opts Options) imageVi
 		alt = "仕様図"
 	}
 
+	// 安全な CSS width トークンの場合のみインライン style として反映する
 	var style template.CSS
 	if w := strings.TrimSpace(img.Width); w != "" && parser.IsValidCSSWidth(w) {
 		style = template.CSS(fmt.Sprintf("width: %s; max-width: 100%%;", w))
@@ -285,6 +322,7 @@ func buildImageView(img model.Image, specStatement string, opts Options) imageVi
 		}
 	}
 
+	// http(s) の外部 URL はそのまま img src として扱う
 	if parser.IsRemoteImageURL(rawPath) {
 		return imageView{
 			Src:     rawPath,
@@ -296,6 +334,7 @@ func buildImageView(img model.Image, specStatement string, opts Options) imageVi
 		}
 	}
 
+	// ローカル画像パスはトラバーサル検証したうえで /assets エンドポイント向け URL へ書き換える
 	_, cleanRel, err := parser.ResolveLocalImagePath(opts.BaseDir, rawPath)
 	if err != nil {
 		return imageView{
