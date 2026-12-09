@@ -88,3 +88,19 @@ docker compose run --rm go-dev bash -c "go vet ./... && go test ./..."
 # コンテナ停止
 docker compose down
 ```
+
+### GitHub Codespaces で使う場合
+
+[.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) を同梱しているため、GitHub Codespaces を起動すると Go 1.23 環境に加えて **Antigravity CLI (`agy`)** が自動でセットアップされます（`~/.local/bin/agy` に導入され、`PATH` も設定済みです）。
+
+1. **プレビューサーバーの起動**（ポート `8080` が自動でポートフォワードされます）:
+   ```bash
+   go run ./cmd/usdm-preview -f ./examples/sample.yaml -p 8080 --no-open
+   ```
+   起動後、Codespaces の「PORTS」タブまたは自動表示されるプレビュー URL からブラウザで確認できます。
+
+2. **Antigravity CLI (`agy`) の起動**:
+   ```bash
+   agy
+   ```
+   Codespaces などのリモート環境ではターミナルに認証用 URL が表示されるため、その URL を手元のブラウザで開いて Google アカウントでログインしてください。
